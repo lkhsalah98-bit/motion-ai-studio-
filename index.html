@@ -18,8 +18,8 @@
     body {
       margin: 0;
       font-family: system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top right, rgba(124, 58, 237, 0.25), transparent 45%),
-                  radial-gradient(circle at bottom left, rgba(37, 99, 235, 0.22), transparent 45%),
+      background: radial-gradient(circle at top right, rgba(124, 58, 237, 0.22), transparent 45%),
+                  radial-gradient(circle at bottom left, rgba(37, 99, 235, 0.2), transparent 45%),
                   var(--bg);
       color: var(--text);
       min-height: 100vh;
@@ -35,6 +35,7 @@
       position: sticky;
       top: 0;
       background: rgba(11, 13, 23, 0.85);
+      z-index: 10;
     }
     .brand { font-weight: 700; font-size: 1.1rem; }
     .badge {
@@ -85,9 +86,7 @@
     .item-meta { padding: 10px; font-size: 0.85rem; color: var(--muted); }
     nav {
       position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
+      bottom: 0; left: 0; right: 0;
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       background: rgba(15, 19, 36, 0.96);
@@ -125,4 +124,110 @@
     <div class="badge">Supabase Ready</div>
   </header>
 
-  
+  <main>
+    <section id="panel-home" class="panel active">
+      <div class="card">
+        <h3>مرحباً بك في Motion AI Studio</h3>
+        <p style="color: var(--muted); margin: 6px 0 14px;">
+          جلب مباشر من Supabase للمشروع <code>qmcukqgqeerwfypkomoy</code>.
+        </p>
+        <button id="btn-refresh" class="btn">تحديث الأعمال من Supabase</button>
+      </div>
+      <div id="status-box" class="card">جاهز للفحص...</div>
+    </section>
+
+    <section id="panel-creations" class="panel">
+      <div class="card"><strong>Creations</strong></div>
+      <div id="creations-grid" class="grid"></div>
+    </section>
+
+    <section id="panel-studios" class="panel">
+      <div class="card"><strong>Studios</strong></div>
+      <div id="studios-grid" class="grid"></div>
+    </section>
+
+    <section id="panel-profile" class="panel">
+      <div class="card">
+        <strong>Profile / Debug</strong>
+        <pre id="debug-log">لم يتم الجلب بعد.</pre>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button class="active" data-tab="home">Home</button>
+    <button data-tab="creations">Creations</button>
+    <button data-tab="studios">Studios</button>
+    <button data-tab="profile">Profile</button>
+  </nav>
+
+  <script type="module">
+    import { fetchCreations, fetchStudios } from "./supabaseClient.js";
+
+    const statusBox = document.getElementById("status-box");
+    const creationsGrid = document.getElementById("creations-grid");
+    const studiosGrid = document.getElementById("studios-grid");
+    const debugLog = document.getElementById("debug-log");
+    const btnRefresh = document.getElementById("btn-refresh");
+
+    document.querySelectorAll("nav button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    function renderItems(target, rows, emptyLabel) {
+      if (!rows || rows.length === 0) {
+        target.innerHTML = `<div class="card">${emptyLabel}</div>`;
+        return;
+      }
+      target.innerHTML = rows.map((row) => {
+        const mediaUrl = row.video_url || row.url || row.image_url || "";
+        const title = row.title || row.name || ("#" + (row.id ?? ""));
+        const mediaHtml = mediaUrl.match(/\.(mp4|webm|mov)(\?|$)/i)
+          ? `<video src="${mediaUrl}" controls playsinline></video>`
+          : mediaUrl
+            ? `<img src="${mediaUrl}" alt="${title}" loading="lazy" />`
+            : `<div style="height:150px;display:flex;align-items:center;justify-content:center;color:#94a3b8;">بدون وسائط</div>`;
+        return `<div class="item">${mediaHtml}<div class="item-meta">${title}</div></div>`;
+      }).join("");
+    }
+
+    async function loadAll() {
+      statusBox.textContent = "جاري جلب البيانات من Supabase...";
+      const report = { creations: null, studios: null, errors: [] };
+
+      try {
+        const creations = await fetchCreations();
+        report.creations = creations.length;
+        renderItems(creationsGrid, creations, "جدول creations فارغ أو لا توجد صفوف.");
+      } catch (err) {
+        report.errors.push("creations: " + (err.message || String(err)));
+        renderItems(creationsGrid, [], "تعذر جلب creations (تحقق من RLS).");
+      }
+
+      try {
+        const studios = await fetchStudios();
+        report.studios = studios.length;
+        renderItems(studiosGrid, studios, "جدول studios فارغ أو لا توجد صفوف.");
+      } catch (err) {
+        report.errors.push("studios: " + (err.message || String(err)));
+        renderItems(studiosGrid, [], "تعذر جلب studios (تحقق من RLS).");
+      }
+
+      debugLog.textContent = JSON.stringify(report, null, 2);
+      if (report.errors.length === 0) {
+        statusBox.textContent = `تم الجلب بنجاح — creations: ${report.creations} | studios: ${report.studios}`;
+      } else {
+        statusBox.textContent = "حدث خطأ أثناء الجلب: " + report.errors.join(" | ");
+      }
+    }
+
+    btnRefresh.addEventListener("click", loadAll);
+    loadAll();
+  </script>
+</body>
+</html>
