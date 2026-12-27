@@ -149,6 +149,7 @@
         <textarea id="prompt-input" class="field" placeholder="اكتب وصف الفيديو المطلوب..."></textarea>
         <input id="source-url-input" class="field" type="url" placeholder="رابط صورة مرجعية (اختياري لـ Image to Video)" />
         <button id="btn-generate" class="btn" type="button">توليد الفيديو عبر generate-video</button>
+        <div id="generate-preview" style="margin-top: 12px;"></div>
       </div>
 
       <div class="card">
@@ -195,9 +196,21 @@
     const debugLog = document.getElementById("debug-log");
     const btnRefresh = document.getElementById("btn-refresh");
     const btnGenerate = document.getElementById("btn-generate");
+    const generatePreview = document.getElementById("generate-preview");
     const modeSelect = document.getElementById("mode-select");
     const promptInput = document.getElementById("prompt-input");
     const sourceUrlInput = document.getElementById("source-url-input");
+
+    const debugState = {
+      last_load: null,
+      generate_video: null,
+      generate_video_error: null,
+      generate_video_at: null,
+    };
+
+    function syncDebugLog() {
+      debugLog.textContent = JSON.stringify(debugState, null, 2);
+    }
 
     document.querySelectorAll("nav button").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -225,6 +238,27 @@
       }).join("");
     }
 
+    function renderGeneratePreview(result) {
+      if (!result || typeof result !== "object") {
+        generatePreview.innerHTML = "";
+        return;
+      }
+      const mediaUrl = result.video_url || result.url || result.output_url || result.image_url || "";
+      const statusText = result.status || result.job_id || result.id || "";
+      const mediaHtml = mediaUrl
+        ? mediaUrl.match(/\.(mp4|webm|mov)(\?|$)/i)
+          ? `<video src="${mediaUrl}" controls playsinline style="width:100%;border-radius:12px;margin-top:8px;background:#05070f;"></video>`
+          : `<img src="${mediaUrl}" alt="Generated preview" style="width:100%;border-radius:12px;margin-top:8px;" />`
+        : "";
+
+      generatePreview.innerHTML = statusText || mediaUrl
+        ? `<div class="card" style="margin:0;padding:12px;background:#0b0e1c;">
+             <div style="font-size:0.85rem;color:var(--muted);">رد التوليد: ${statusText || "جاهز"}</div>
+             ${mediaHtml}
+           </div>`
+        : "";
+    }
+
     async function loadAll() {
       statusBox.textContent = "جاري جلب البيانات من Supabase...";
       const report = { creations: null, studios: null, errors: [] };
@@ -247,7 +281,9 @@
         renderItems(studiosGrid, [], "تعذر جلب studios (تحقق من RLS).");
       }
 
-      debugLog.textContent = JSON.stringify(report, null, 2);
+      debugState.last_load = report;
+      syncDebugLog();
+
       if (report.errors.length === 0) {
         statusBox.textContent = `تم الجلب بنجاح - creations: ${report.creations} | studios: ${report.studios}`;
       } else {
@@ -274,12 +310,24 @@
           prompt,
           source_url: sourceUrl || null,
         });
-        debugLog.textContent = JSON.stringify({ generate_video: result }, null, 2);
+        debugState.generate_video = result;
+        debugState.generate_video_error = null;
+        debugState.generate_video_at = new Date().toISOString();
+        syncDebugLog();
+        renderGeneratePreview(result);
+
         statusBox.textContent = "تم إرسال طلب التوليد بنجاح. راجع Profile / Debug.";
         await loadAll();
       } catch (err) {
         const msg = err?.message || String(err);
-        debugLog.textContent = JSON.stringify({ generate_video_error: msg }, null, 2);
+        debugState.generate_video_error = {
+          message: msg,
+          name: err?.name || null,
+          context: err?.context || null,
+        };
+        debugState.generate_video_at = new Date().toISOString();
+        syncDebugLog();
+
         statusBox.textContent = "فشل استدعاء generate-video: " + msg;
       } finally {
         btnGenerate.disabled = false;
