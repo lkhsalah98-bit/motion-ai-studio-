@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Motion AI Studio</title>
   <style>
@@ -54,6 +54,18 @@
       padding: 16px;
       margin-bottom: 12px;
     }
+    .field {
+      width: 100%;
+      margin-bottom: 10px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0b0e1c;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.95rem;
+    }
+    textarea.field { min-height: 88px; resize: vertical; }
     .btn {
       width: 100%;
       padding: 12px 14px;
@@ -64,6 +76,7 @@
       background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
       cursor: pointer;
     }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
@@ -127,11 +140,23 @@
   <main>
     <section id="panel-home" class="panel active">
       <div class="card">
+        <h3>توليد فيديو بالذكاء الاصطناعي</h3>
+        <select id="mode-select" class="field">
+          <option value="text-to-video">Text to Video</option>
+          <option value="image-to-video">Image to Video</option>
+          <option value="effects">AI Video Effects</option>
+        </select>
+        <textarea id="prompt-input" class="field" placeholder="اكتب وصف الفيديو المطلوب..."></textarea>
+        <input id="source-url-input" class="field" type="url" placeholder="رابط صورة مرجعية (اختياري لـ Image to Video)" />
+        <button id="btn-generate" class="btn" type="button">توليد الفيديو عبر generate-video</button>
+      </div>
+
+      <div class="card">
         <h3>مرحباً بك في Motion AI Studio</h3>
         <p style="color: var(--muted); margin: 6px 0 14px;">
           جلب مباشر من Supabase للمشروع <code>qmcukqgqeerwfypkomoy</code>.
         </p>
-        <button id="btn-refresh" class="btn">تحديث الأعمال من Supabase</button>
+        <button id="btn-refresh" class="btn" type="button">تحديث الأعمال من Supabase</button>
       </div>
       <div id="status-box" class="card">جاهز للفحص...</div>
     </section>
@@ -162,13 +187,17 @@
   </nav>
 
   <script type="module">
-    import { fetchCreations, fetchStudios } from "./supabaseClient.js";
+    import { fetchCreations, fetchStudios, invokeGenerateVideo } from "./supabaseClient.js";
 
     const statusBox = document.getElementById("status-box");
     const creationsGrid = document.getElementById("creations-grid");
     const studiosGrid = document.getElementById("studios-grid");
     const debugLog = document.getElementById("debug-log");
     const btnRefresh = document.getElementById("btn-refresh");
+    const btnGenerate = document.getElementById("btn-generate");
+    const modeSelect = document.getElementById("mode-select");
+    const promptInput = document.getElementById("prompt-input");
+    const sourceUrlInput = document.getElementById("source-url-input");
 
     document.querySelectorAll("nav button").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -203,7 +232,7 @@
       try {
         const creations = await fetchCreations();
         report.creations = creations.length;
-        renderItems(creationsGrid, creations, "جدول creations فارغ أو لا توجد صفوف.");
+        renderItems(creationsGrid, creations, "فارغ أو لا توجد صفوف (جدول creations).");
       } catch (err) {
         report.errors.push("creations: " + (err.message || String(err)));
         renderItems(creationsGrid, [], "تعذر جلب creations (تحقق من RLS).");
@@ -212,7 +241,7 @@
       try {
         const studios = await fetchStudios();
         report.studios = studios.length;
-        renderItems(studiosGrid, studios, "جدول studios فارغ أو لا توجد صفوف.");
+        renderItems(studiosGrid, studios, "فارغ أو لا توجد صفوف (جدول studios).");
       } catch (err) {
         report.errors.push("studios: " + (err.message || String(err)));
         renderItems(studiosGrid, [], "تعذر جلب studios (تحقق من RLS).");
@@ -220,11 +249,42 @@
 
       debugLog.textContent = JSON.stringify(report, null, 2);
       if (report.errors.length === 0) {
-        statusBox.textContent = `تم الجلب بنجاح — creations: ${report.creations} | studios: ${report.studios}`;
+        statusBox.textContent = `تم الجلب بنجاح - creations: ${report.creations} | studios: ${report.studios}`;
       } else {
-        statusBox.textContent = "حدث خطأ أثناء الجلب: " + report.errors.join(" | ");
+        statusBox.textContent = "حدث خطأ أثناء الجلب - " + report.errors.join(" | ");
       }
     }
+
+    btnGenerate.addEventListener("click", async () => {
+      const prompt = promptInput.value.trim();
+      const mode = modeSelect.value;
+      const sourceUrl = sourceUrlInput.value.trim();
+
+      if (!prompt) {
+        statusBox.textContent = "اكتب وصفاً للفيديو قبل الإرسال.";
+        return;
+      }
+
+      btnGenerate.disabled = true;
+      statusBox.textContent = "جاري إرسال طلب التوليد إلى generate-video...";
+
+      try {
+        const result = await invokeGenerateVideo({
+          mode,
+          prompt,
+          source_url: sourceUrl || null,
+        });
+        debugLog.textContent = JSON.stringify({ generate_video: result }, null, 2);
+        statusBox.textContent = "تم إرسال طلب التوليد بنجاح. راجع Profile / Debug.";
+        await loadAll();
+      } catch (err) {
+        const msg = err?.message || String(err);
+        debugLog.textContent = JSON.stringify({ generate_video_error: msg }, null, 2);
+        statusBox.textContent = "فشل استدعاء generate-video: " + msg;
+      } finally {
+        btnGenerate.disabled = false;
+      }
+    });
 
     btnRefresh.addEventListener("click", loadAll);
     loadAll();
