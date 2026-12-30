@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
     let status = "Ready";
     let source = "demo_template";
     let jobId: string = crypto.randomUUID();
-    let videoUrl: string | null = MODES[mode].demo;
+    let videoUrl: string | null = "https://qmcukqgqeerwfypkomoy.supabase.co/storage/v1/object/public/Demo/SVID_20261212_005026_1.mp4";
 
     if (realProvider) {
       source = "external_api";
