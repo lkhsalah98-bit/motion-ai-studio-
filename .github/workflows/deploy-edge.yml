@@ -19,4 +19,4 @@ jobs:
       - name: Deploy generate-video
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: supabase functions deploy generate-video --project-ref qmcukqgqeerwfypkomoy
+        run: supabase functions deploy generate-video --project-ref qmcukqgqeerwfypkomoy --yes
