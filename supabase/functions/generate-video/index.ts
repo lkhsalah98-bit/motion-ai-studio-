@@ -4,6 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
 const DEMO_MEDIA: Record<string, string> = {
@@ -12,19 +13,42 @@ const DEMO_MEDIA: Record<string, string> = {
   "effects": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
 };
 
+function jsonResponse(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
-  try {
-    const { mode = "text-to-video", prompt, source_url = null } = await req.json();
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
 
-    if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
-      return new Response(
-        JSON.stringify({ error: "Prompt is required" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
+  try {
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return jsonResponse({ error: "Request body must be valid JSON" }, 400);
+    }
+
+    const body = (rawBody && typeof rawBody === "object")
+      ? rawBody as Record<string, unknown>
+      : {};
+
+    const mode = typeof body.mode === "string" && body.mode in DEMO_MEDIA
+      ? body.mode
+      : "text-to-video";
+    const prompt = body.prompt;
+    const sourceUrl = typeof body.source_url === "string" ? body.source_url : null;
+
+    if (typeof prompt !== "string" || !prompt.trim()) {
+      return jsonResponse({ error: "Prompt is required" }, 400);
     }
 
     const cleanPrompt = prompt.trim();
@@ -33,7 +57,7 @@ serve(async (req) => {
 
     let status = "ready";
     let jobId = crypto.randomUUID();
-    let videoUrl = DEMO_MEDIA[mode] || DEMO_MEDIA["text-to-video"];
+    let videoUrl = DEMO_MEDIA[mode];
     let providerSource = "demo_template";
 
     if (apiUrl && apiKey) {
@@ -43,7 +67,7 @@ serve(async (req) => {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({ mode, prompt: cleanPrompt, source_url }),
+        body: JSON.stringify({ mode, prompt: cleanPrompt, source_url: sourceUrl }),
       });
 
       const providerData = await providerRes.json().catch(() => ({}));
@@ -62,13 +86,28 @@ serve(async (req) => {
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     let insertedRow = null;
     let dbWarning = null;
+    let userId: string | null = null;
 
     if (supabaseUrl && serviceRoleKey) {
       const admin = createClient(supabaseUrl, serviceRoleKey);
+
+      const authHeader = req.headers.get("Authorization");
+      if (authHeader?.startsWith("Bearer ")) {
+        const token = authHeader.replace("Bearer ", "").trim();
+        const { data: userData } = await admin.auth.getUser(token);
+        userId = userData.user?.id ?? null;
+      }
+
       const payload: Record<string, unknown> = {
         title: cleanPrompt.slice(0, 60),
         video_url: videoUrl,
+        mode,
+        status,
+        job_id: jobId,
       };
+      if (userId) {
+        payload.user_id = userId;
+      }
 
       const { data, error } = await admin
         .from("creations")
@@ -83,22 +122,19 @@ serve(async (req) => {
       }
     }
 
-    return new Response(
-      JSON.stringify({
-        status,
-        source: providerSource,
-        job_id: jobId,
-        video_url: videoUrl,
-        mode,
-        creation: insertedRow,
-        db_warning: dbWarning,
-      }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
+    return jsonResponse({
+      status,
+      source: providerSource,
+      job_id: jobId,
+      video_url: videoUrl,
+      mode,
+      creation: insertedRow,
+      db_warning: dbWarning,
+    });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    return jsonResponse(
+      { error: err instanceof Error ? err.message : String(err) },
+      500,
     );
   }
 });
